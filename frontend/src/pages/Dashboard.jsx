@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getAllApplications, deleteApplication } from "../api/applicationApi";
+import {
+  getAllApplications,
+  deleteApplication,
+  loadSampleData,
+} from "../api/applicationApi";
 import StatusBadge from "../components/StatusBadge";
 
 const STATUSES = [
@@ -33,6 +37,15 @@ export default function Dashboard() {
       console.error(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLoadSamples = async () => {
+    try {
+      await loadSampleData();
+      fetchApplications();
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -115,7 +128,23 @@ export default function Dashboard() {
           <div className="p-8 text-center text-gray-400">Loading...</div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-gray-400">
-            No applications found.
+            <p>No applications found.</p>
+            {applications.length === 0 && filter === "ALL" && (
+              <div className="mt-4 flex items-center justify-center gap-3">
+                <button
+                  onClick={() => navigate("/add")}
+                  className="bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-lg hover:bg-indigo-700 transition"
+                >
+                  Add your first application
+                </button>
+                <button
+                  onClick={handleLoadSamples}
+                  className="text-sm font-medium px-4 py-2 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition"
+                >
+                  Load sample data
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <table className="w-full text-sm">

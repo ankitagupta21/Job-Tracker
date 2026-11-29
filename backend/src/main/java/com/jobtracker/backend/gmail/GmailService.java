@@ -112,6 +112,36 @@ public class GmailService {
         }
     }
 
+    /** True when a Google OAuth client file (credentials.json) is present. */
+    public boolean isConfigured() {
+        return new File(credentialsPath).isFile();
+    }
+
+    public enum ConnectionState {
+        /** credentials.json is missing, so Gmail can't be connected at all. */
+        NOT_CONFIGURED,
+        /** credentials.json exists but the user hasn't authorised yet. */
+        NOT_CONNECTED,
+        /** A token is stored and Gmail accepts it. */
+        CONNECTED,
+        /** A token is stored but Gmail rejects it (revoked or expired). */
+        TOKEN_INVALID
+    }
+
+    /**
+     * Verifies the stored token against Gmail instead of just checking that one exists,
+     * so an expired or revoked token isn't reported as "connected".
+     */
+    public ConnectionState getConnectionState() {
+        if (!isConfigured()) {
+            return ConnectionState.NOT_CONFIGURED;
+        }
+        if (!isConnected()) {
+            return ConnectionState.NOT_CONNECTED;
+        }
+        return getConnectedEmail() != null ? ConnectionState.CONNECTED : ConnectionState.TOKEN_INVALID;
+    }
+
     public String getConnectedEmail() {
         try {
             return getGmailClient().users().getProfile(USER).execute().getEmailAddress();

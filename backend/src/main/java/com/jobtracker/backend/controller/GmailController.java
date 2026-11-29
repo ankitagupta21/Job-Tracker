@@ -20,10 +20,12 @@ public class GmailController {
 
     @GetMapping("/status")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getStatus() {
-        boolean connected = gmailService.isConnected();
+        GmailService.ConnectionState state = gmailService.getConnectionState();
+        boolean connected = state == GmailService.ConnectionState.CONNECTED;
         String email = connected ? gmailService.getConnectedEmail() : null;
         return ResponseEntity.ok(ApiResponse.success(Map.of(
                 "connected", connected,
+                "state", state.name(),
                 "email", email != null ? email : "")));
     }
 

@@ -26,3 +26,5 @@ export const restoreApplication = (id) => api.post(`/applications/${id}/restore`
 
 export const getApplicationHistory = (id) =>
   api.get(`/applications/${id}/history`);
+
+export const loadSampleData = () => api.post("/demo/seed");

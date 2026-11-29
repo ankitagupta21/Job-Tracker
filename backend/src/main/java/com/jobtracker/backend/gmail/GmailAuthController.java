@@ -26,6 +26,10 @@ public class GmailAuthController {
 
     @GetMapping("/auth/gmail")
     public ResponseEntity<Void> authorize() {
+        if (!gmailService.isConfigured()) {
+            log.warn("Gmail credentials.json not found. See the README section 'Connect Gmail'.");
+            return redirectTo(frontendBaseUrl + "/settings?gmail=no_credentials");
+        }
         try {
             String authorizationUrl = gmailService.getAuthorizationUrl(redirectUri);
             return ResponseEntity.status(HttpStatus.FOUND)
@@ -60,18 +64,23 @@ public class GmailAuthController {
 
     @GetMapping("/auth/gmail/status")
     public ResponseEntity<GmailStatus> status() {
-        boolean connected = gmailService.isConnected();
-        String email = connected ? gmailService.getConnectedEmail() : null;
-        return ResponseEntity.ok(new GmailStatus(connected, email));
+        return ResponseEntity.ok(buildStatus());
     }
 
     @PostMapping("/auth/gmail/disconnect")
     public ResponseEntity<GmailStatus> disconnect() {
         gmailService.disconnect();
-        return ResponseEntity.ok(new GmailStatus(false, null));
+        return ResponseEntity.ok(buildStatus());
     }
 
-    public record GmailStatus(boolean connected, String email) {}
+    private GmailStatus buildStatus() {
+        GmailService.ConnectionState state = gmailService.getConnectionState();
+        boolean connected = state == GmailService.ConnectionState.CONNECTED;
+        String email = connected ? gmailService.getConnectedEmail() : null;
+        return new GmailStatus(connected, email, state.name());
+    }
+
+    public record GmailStatus(boolean connected, String email, String state) {}
 
     private ResponseEntity<Void> redirectTo(String location) {
         return ResponseEntity.status(HttpStatus.FOUND)
