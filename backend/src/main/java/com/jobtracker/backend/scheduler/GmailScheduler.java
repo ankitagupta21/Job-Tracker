@@ -7,6 +7,7 @@ import com.jobtracker.backend.entity.ScanState;
 import com.jobtracker.backend.entity.StatusHistory;
 import com.jobtracker.backend.enums.ApplicationSource;
 import com.jobtracker.backend.enums.ApplicationStatus;
+import com.jobtracker.backend.gmail.GmailFetchException;
 import com.jobtracker.backend.gmail.GmailService;
 import com.jobtracker.backend.repository.ApplicationRepository;
 import com.jobtracker.backend.repository.GmailThreadRepository;
@@ -41,9 +42,28 @@ public class GmailScheduler {
 
     @Scheduled(fixedDelay = 1800000) // every 30 minutes
     public void scanGmail() {
-        if (!scanEnabled || !gmailService.isConnected()) {
-            log.info("Gmail scan skipped — not connected");
+        if (!scanEnabled) {
+            log.info("Gmail scan skipped: scanning is disabled (gmail.scan.enabled=false)");
             return;
+        }
+        // Check the real connection state first. Only a working connection may scan, and
+        // only a successful fetch may move the scan marker (see below).
+        switch (gmailService.getConnectionState()) {
+            case NOT_CONFIGURED -> {
+                log.info("Gmail scan skipped: Gmail not configured (no credentials.json)");
+                return;
+            }
+            case NOT_CONNECTED -> {
+                log.info("Gmail scan skipped: Gmail not connected yet (connect it in Settings)");
+                return;
+            }
+            case TOKEN_INVALID -> {
+                log.warn("Gmail scan skipped: Gmail rejected the stored token (expired or revoked) "
+                        + "or Google is unreachable. Reconnect Gmail in Settings if this persists; "
+                        + "the scan marker is unchanged, so no emails are skipped");
+                return;
+            }
+            case CONNECTED -> { /* proceed */ }
         }
 
         log.info("Starting Gmail scan...");
@@ -51,8 +71,16 @@ public class GmailScheduler {
         ScanState state = scanStateRepository.findAll().stream().findFirst().orElse(null);
         LocalDateTime lastScannedAt = state != null ? state.getLastScannedAt() : null;
 
+        List<Message> messages;
         try {
-            List<Message> messages = gmailService.fetchRecentMessages(50, lastScannedAt);
+            messages = gmailService.fetchRecentMessages(50, lastScannedAt);
+        } catch (GmailFetchException e) {
+            // Leave the scan marker where it is so the next scan retries the same window.
+            log.error("Gmail scan failed, will retry on next scan: {}", e.getMessage(), e);
+            return;
+        }
+
+        try {
             int processed = 0;
 
             for (Message message : messages) {

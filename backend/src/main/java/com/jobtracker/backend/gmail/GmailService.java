@@ -198,6 +198,11 @@ public class GmailService {
         }
     }
 
+    /**
+     * @return matching messages; an empty list means Gmail answered and nothing matched.
+     * @throws GmailFetchException if Gmail couldn't be read. Callers must not treat this as
+     *         "no emails", or the scan marker would skip messages that were never read.
+     */
     public List<Message> fetchRecentMessages(int maxResults, LocalDateTime after) {
         try {
             Gmail gmail = getGmailClient();
@@ -233,22 +238,29 @@ public class GmailService {
                                         .setFormat("full")
                                         .execute();
                             } catch (IOException e) {
-                                log.error("Failed to fetch message {}", msg.getId(), e);
-                                return null;
+                                // Fail the whole fetch: dropping one message here would let the
+                                // scan marker move past it and it would never be read again.
+                                throw new GmailFetchException(
+                                        "Failed to fetch message " + msg.getId(), e);
                             }
                         }, executor))
                         .toList();
 
-                return futures.stream()
-                        .map(CompletableFuture::join)
-                        .filter(Objects::nonNull)
-                        .toList();
+                try {
+                    return futures.stream()
+                            .map(CompletableFuture::join)
+                            .toList();
+                } catch (java.util.concurrent.CompletionException e) {
+                    throw e.getCause() instanceof GmailFetchException gfe ? gfe
+                            : new GmailFetchException("Failed to fetch Gmail messages", e.getCause());
+                }
             } finally {
                 executor.shutdown();
             }
+        } catch (GmailFetchException e) {
+            throw e;
         } catch (Exception e) {
-            log.error("Error fetching Gmail messages", e);
-            return List.of();
+            throw new GmailFetchException("Failed to fetch Gmail messages", e);
         }
     }
 
