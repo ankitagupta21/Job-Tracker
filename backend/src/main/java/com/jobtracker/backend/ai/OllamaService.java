@@ -24,16 +24,34 @@ public class OllamaService {
     @Value("${ollama.enabled}")
     private boolean enabled;
 
-    public OllamaService() {
+    public OllamaService(@Value("${ollama.timeout-seconds:90}") int timeoutSeconds) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);
-        factory.setReadTimeout(90000);
+        factory.setReadTimeout(timeoutSeconds * 1000);
         this.restTemplate = new RestTemplate(factory);
     }
 
+    public String getModel() {
+        return model;
+    }
+
+    /** Lenient variant for the interactive AI endpoints: returns null on any failure. */
     public String generate(String prompt) {
-        if (!enabled)
+        try {
+            return generateOrThrow(prompt);
+        } catch (OllamaUnavailableException e) {
+            log.error("Ollama call failed: {}", e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * @throws OllamaUnavailableException if Ollama is disabled, unreachable, times out or
+     *         returns no answer. Callers that must not lose work (the Gmail scan) rely on this.
+     */
+    public String generateOrThrow(String prompt) {
+        if (!enabled)
+            throw new OllamaUnavailableException("Ollama is disabled (ollama.enabled=false)", null);
 
         try {
             Map<String, Object> request = Map.of(
@@ -45,13 +63,14 @@ public class OllamaService {
             Map response = restTemplate.postForObject(
                     baseUrl + "/api/generate", request, Map.class);
 
-            if (response != null && response.containsKey("response")) {
-                return (String) response.get("response");
+            if (response != null && response.get("response") instanceof String text) {
+                return text;
             }
         } catch (Exception e) {
-            log.error("Ollama call failed: {}", e.getMessage());
+            throw new OllamaUnavailableException(
+                    "Ollama call failed (model " + model + "): " + e.getMessage(), e);
         }
-        return null;
+        throw new OllamaUnavailableException("Ollama returned no response (model " + model + ")", null);
     }
 
     public boolean isAvailable() {

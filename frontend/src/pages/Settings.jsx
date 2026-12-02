@@ -5,7 +5,21 @@ import {
   connectGmail,
   disconnectGmail,
   getGmailStatus,
+  syncGmail,
 } from "../api/gmailApi";
+
+const SCAN_OUTCOME_STYLES = {
+  SUCCESS: "text-gray-500",
+  SKIPPED: "text-gray-500",
+  PAUSED: "text-amber-700",
+  FAILED: "text-red-600",
+};
+
+const formatTime = (iso) =>
+  new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
 export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -13,6 +27,8 @@ export default function Settings() {
     connected: false,
     email: null,
     state: "NOT_CONNECTED",
+    scanning: false,
+    lastScan: null,
   });
   const [loading, setLoading] = useState(true);
   const [demoMessage, setDemoMessage] = useState(null);
@@ -33,16 +49,33 @@ export default function Settings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gmailResult]);
 
-  const fetchStatus = async () => {
-    setLoading(true);
+  const fetchStatus = async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await getGmailStatus();
       setStatus(res.data);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
+  };
+
+  // While a scan runs (e.g. right after connecting), refresh every 3 seconds.
+  useEffect(() => {
+    if (!status.scanning) return;
+    const timer = setInterval(() => fetchStatus({ quiet: true }), 3000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.scanning]);
+
+  const handleSync = async () => {
+    try {
+      await syncGmail();
+    } catch (err) {
+      console.error(err);
+    }
+    fetchStatus({ quiet: true });
   };
 
   const handleDisconnect = async () => {
@@ -136,6 +169,38 @@ export default function Settings() {
               </button>
             ))}
         </div>
+
+        {!loading && status.connected && (
+          <div className="mt-4 pt-4 border-t border-gray-100 flex items-center justify-between gap-4">
+            <div className="text-sm">
+              {status.scanning ? (
+                <p className="text-indigo-600">
+                  Scanning your inbox... this can take a few minutes.
+                </p>
+              ) : status.lastScan ? (
+                <>
+                  <p className="text-gray-700">
+                    Last scan: {formatTime(status.lastScan.finishedAt)}
+                  </p>
+                  <p className={SCAN_OUTCOME_STYLES[status.lastScan.outcome]}>
+                    {status.lastScan.message}
+                  </p>
+                </>
+              ) : (
+                <p className="text-gray-500">
+                  Inbox is scanned automatically every 30 minutes.
+                </p>
+              )}
+            </div>
+            <button
+              onClick={handleSync}
+              disabled={status.scanning}
+              className="shrink-0 text-sm font-medium px-4 py-2 rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {status.scanning ? "Scanning..." : "Sync now"}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 mt-4">

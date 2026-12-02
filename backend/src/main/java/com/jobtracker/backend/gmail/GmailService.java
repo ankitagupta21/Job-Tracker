@@ -32,10 +32,12 @@ import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -198,59 +200,71 @@ public class GmailService {
         }
     }
 
+    static final String JOB_QUERY = "(application OR interview OR offer OR rejected OR assessment OR "
+            + "candidacy OR \"next steps\" OR position OR recruiter) "
+            + "-category:promotions -category:social";
+
     /**
-     * @return matching messages; an empty list means Gmail answered and nothing matched.
+     * Lists the ids of all matching messages received after {@code after}, following every
+     * result page (Gmail returns at most 500 per page), up to {@code maxIds} ids.
+     *
+     * @return ids, newest first (Gmail's order); empty means Gmail answered and nothing matched.
      * @throws GmailFetchException if Gmail couldn't be read. Callers must not treat this as
      *         "no emails", or the scan marker would skip messages that were never read.
      */
-    public List<Message> fetchRecentMessages(int maxResults, LocalDateTime after) {
+    public List<String> listMessageIdsSince(LocalDateTime after, int maxIds) {
         try {
             Gmail gmail = getGmailClient();
+            long epochSeconds = after.atZone(ZoneId.systemDefault()).toEpochSecond();
+            String query = JOB_QUERY + " after:" + epochSeconds;
 
-            String query = "(application OR interview OR offer OR rejected OR assessment OR "
-                    + "candidacy OR \"next steps\" OR position OR recruiter) "
-                    + "-category:promotions -category:social";
+            List<String> ids = new ArrayList<>();
+            String pageToken = null;
+            do {
+                ListMessagesResponse response = gmail.users().messages()
+                        .list(USER)
+                        .setQ(query)
+                        .setMaxResults(500L)
+                        .setPageToken(pageToken)
+                        .execute();
+                if (response.getMessages() != null) {
+                    response.getMessages().forEach(m -> ids.add(m.getId()));
+                }
+                pageToken = response.getNextPageToken();
+            } while (pageToken != null && ids.size() < maxIds);
 
-            if (after != null) {
-                long epochSeconds = after.atZone(ZoneId.systemDefault()).toEpochSecond();
-                query += " after:" + epochSeconds;
-            }
+            log.info("Gmail search after {} matched {} messages", after, ids.size());
+            return ids.size() > maxIds ? ids.subList(0, maxIds) : ids;
+        } catch (Exception e) {
+            throw new GmailFetchException("Failed to list Gmail messages", e);
+        }
+    }
 
-            ListMessagesResponse response = gmail.users().messages()
-                    .list(USER)
-                    .setQ(query)
-                    .setMaxResults((long) maxResults)
-                    .execute();
-
-            log.info("Gmail search query: [{}] — matched {} messages", query,
-                    response.getMessages() != null ? response.getMessages().size() : 0);
-
-            if (response.getMessages() == null)
-                return List.of();
-
+    /**
+     * Downloads the full messages for the given ids (in parallel).
+     *
+     * @throws GmailFetchException if any message can't be downloaded. One missing message
+     *         fails the whole call so the caller never moves its marker past it.
+     */
+    public List<Message> getMessages(List<String> ids) {
+        if (ids.isEmpty())
+            return List.of();
+        try {
+            Gmail gmail = getGmailClient();
             ExecutorService executor = Executors.newFixedThreadPool(10);
             try {
-                List<CompletableFuture<Message>> futures = response.getMessages().stream()
-                        .map(msg -> CompletableFuture.supplyAsync(() -> {
+                List<CompletableFuture<Message>> futures = ids.stream()
+                        .map(id -> CompletableFuture.supplyAsync(() -> {
                             try {
-                                return gmail.users().messages()
-                                        .get(USER, msg.getId())
-                                        .setFormat("full")
-                                        .execute();
+                                return gmail.users().messages().get(USER, id).setFormat("full").execute();
                             } catch (IOException e) {
-                                // Fail the whole fetch: dropping one message here would let the
-                                // scan marker move past it and it would never be read again.
-                                throw new GmailFetchException(
-                                        "Failed to fetch message " + msg.getId(), e);
+                                throw new GmailFetchException("Failed to fetch message " + id, e);
                             }
                         }, executor))
                         .toList();
-
                 try {
-                    return futures.stream()
-                            .map(CompletableFuture::join)
-                            .toList();
-                } catch (java.util.concurrent.CompletionException e) {
+                    return futures.stream().map(CompletableFuture::join).toList();
+                } catch (CompletionException e) {
                     throw e.getCause() instanceof GmailFetchException gfe ? gfe
                             : new GmailFetchException("Failed to fetch Gmail messages", e.getCause());
                 }

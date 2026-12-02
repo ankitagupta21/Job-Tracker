@@ -24,7 +24,7 @@ To stop everything: `docker compose down` (add `-v` to also delete the database)
 
 ## Features
 
-- **Automatic Gmail scanning** every 30 minutes, read-only (`gmail.readonly` scope), with incremental scan tracking so each email is processed once
+- **Automatic Gmail scanning** every 30 minutes (or **Sync now** from Settings), read-only (`gmail.readonly` scope). Emails are processed oldest-first with a resumable checkpoint, so a scan interrupted by an Ollama, Gmail or database failure picks up exactly where it stopped and no email is skipped
 - **Local-LLM email classification** (Ollama) that returns company, role, status and a confidence score, replacing brittle keyword matching
 - **Manual management**: add, edit, soft-delete and restore applications (Trash page)
 - **Status pipeline**: Applied, Online Test, Interview, Offered, Rejected, with a full **status history** per application, marked `AUTO` (from email) or `MANUAL`
@@ -72,7 +72,7 @@ Gmail scanning needs your own Google OAuth client, because Google requires every
 3. Go to **Credentials → Create credentials → OAuth client ID**. Choose **Web application** and add this **Authorized redirect URI**:
    `http://localhost:8080/auth/gmail/callback`
 4. Download the JSON file and save it as **`~/.job-tracker/credentials.json`** (create the folder if needed; `./start.sh` creates it for you).
-5. Restart the stack, open **Settings → Connect Gmail**, and approve access.
+5. Restart the stack, open **Settings → Connect Gmail**, and approve access. A first scan of the last 30 days starts immediately; Settings shows its progress and result.
 
 > Google keeps apps in "Testing" mode with short-lived refresh tokens (about 7 days). If Settings later says *Connection expired*, click Disconnect and connect again.
 
@@ -83,7 +83,14 @@ Gmail scanning needs your own Google OAuth client, because Google requires every
 ollama pull llama3
 ```
 
-Keep Ollama running while the app is up. If it isn't running, emails can't be classified and will be skipped rather than guessed. On Linux, start Ollama with `OLLAMA_HOST=0.0.0.0` so the container can reach it.
+**On a machine with 8 GB of RAM,** `llama3` plus Docker leaves too little memory and classification becomes very slow. Use a small model instead:
+
+```bash
+ollama pull phi3:mini
+OLLAMA_MODEL=phi3:mini docker compose up --build
+```
+
+Keep Ollama running while the app is up. If it stops or times out, the scan pauses and resumes from the same email next time; nothing is guessed or dropped. On Linux, start Ollama with `OLLAMA_HOST=0.0.0.0` so the container can reach it.
 
 ## API
 
@@ -93,15 +100,15 @@ Keep Ollama running while the app is up. If it isn't running, emails can't be cl
 | GET / PUT / DELETE | `/api/applications/{id}` | Read, update (fields or status), soft-delete |
 | GET | `/api/applications/{id}/history` | Status change history |
 | GET / POST | `/api/applications/deleted`, `/{id}/restore` | Trash and restore |
-| GET | `/api/gmail/status` | Connection state: `NOT_CONFIGURED`, `NOT_CONNECTED`, `CONNECTED`, `TOKEN_INVALID` |
-| POST | `/api/gmail/sync` | Trigger a scan now |
+| GET | `/api/gmail/status` | Connection state (`NOT_CONFIGURED`, `NOT_CONNECTED`, `CONNECTED`, `TOKEN_INVALID`), whether a scan is running, and the last scan result |
+| POST | `/api/gmail/sync` | Start a scan in the background (202; poll `/status`) |
 | POST | `/api/gmail/disconnect` | Revoke token and disconnect |
 | POST | `/api/demo/seed` | Load sample data (only when the database is empty) |
 | GET / POST | `/api/ai/status`, `/api/ai/parse-email`, `/api/ai/match-resume`, `/api/ai/interview-coach` | Ollama-backed endpoints (backend only, no UI yet) |
 
 ## Configuration
 
-Everything has a working default. To override, copy `.env.example` to `.env`. Set `DEMO_MODE=true` to seed sample data on startup.
+Everything has a working default. To override, copy `.env.example` to `.env`. Useful settings: `DEMO_MODE=true` (seed sample data on startup), `OLLAMA_MODEL` (e.g. `phi3:mini`), `OLLAMA_TIMEOUT_SECONDS`, and `GMAIL_INITIAL_LOOKBACK_DAYS` (how far back the first scan looks, default 30).
 
 ## Project structure
 
@@ -115,6 +122,8 @@ docker-compose.yml, start.sh
 ## Roadmap
 
 - Needs-review queue for low-confidence emails
+- Match emails to the right role when you've applied to several roles at one company
+- Track later replies in an existing email thread
 - Enforce valid status transitions
 - Kafka consumer for notifications and a daily digest
 - Tests and CI

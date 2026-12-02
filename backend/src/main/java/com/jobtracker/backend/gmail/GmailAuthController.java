@@ -1,5 +1,7 @@
 package com.jobtracker.backend.gmail;
 
+import com.jobtracker.backend.controller.GmailStatusResponse;
+import com.jobtracker.backend.scheduler.GmailScheduler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +19,7 @@ import java.net.URI;
 public class GmailAuthController {
 
     private final GmailService gmailService;
+    private final GmailScheduler gmailScheduler;
 
     @Value("${gmail.redirect-uri}")
     private String redirectUri;
@@ -55,6 +58,7 @@ public class GmailAuthController {
 
         try {
             gmailService.exchangeCodeForToken(code, redirectUri);
+            gmailScheduler.triggerScanAsync(); // pick up existing emails right away
             return redirectTo(frontendBaseUrl + "/settings?gmail=connected");
         } catch (Exception e) {
             log.error("Gmail OAuth token exchange failed", e);
@@ -63,24 +67,15 @@ public class GmailAuthController {
     }
 
     @GetMapping("/auth/gmail/status")
-    public ResponseEntity<GmailStatus> status() {
-        return ResponseEntity.ok(buildStatus());
+    public ResponseEntity<GmailStatusResponse> status() {
+        return ResponseEntity.ok(GmailStatusResponse.from(gmailService, gmailScheduler));
     }
 
     @PostMapping("/auth/gmail/disconnect")
-    public ResponseEntity<GmailStatus> disconnect() {
+    public ResponseEntity<GmailStatusResponse> disconnect() {
         gmailService.disconnect();
-        return ResponseEntity.ok(buildStatus());
+        return ResponseEntity.ok(GmailStatusResponse.from(gmailService, gmailScheduler));
     }
-
-    private GmailStatus buildStatus() {
-        GmailService.ConnectionState state = gmailService.getConnectionState();
-        boolean connected = state == GmailService.ConnectionState.CONNECTED;
-        String email = connected ? gmailService.getConnectedEmail() : null;
-        return new GmailStatus(connected, email, state.name());
-    }
-
-    public record GmailStatus(boolean connected, String email, String state) {}
 
     private ResponseEntity<Void> redirectTo(String location) {
         return ResponseEntity.status(HttpStatus.FOUND)

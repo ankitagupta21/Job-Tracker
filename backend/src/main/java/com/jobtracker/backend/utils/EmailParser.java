@@ -3,6 +3,7 @@ package com.jobtracker.backend.utils;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobtracker.backend.ai.OllamaService;
+import com.jobtracker.backend.ai.OllamaUnavailableException;
 import com.jobtracker.backend.enums.ApplicationStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,17 +24,22 @@ public class EmailParser {
                 ? body.substring(0, 800)
                 : body;
 
-        // Try AI parsing first
-        if (ollamaService.isAvailable()) {
-            ParsedEmail result = parseWithAI(subject, from, truncatedBody);
-            if (result != null)
-                return result;
+        if (!ollamaService.isAvailable()) {
+            // Don't guess and don't drop the email: the caller stops the scan and retries later.
+            throw new OllamaUnavailableException("Ollama is not reachable", null);
         }
 
-        // No AI available or parsing failed — mark for manual review rather than guessing
-        log.warn("Ollama unavailable or parsing failed — marking for manual review");
+        ParsedEmail result = parseWithAI(subject, from, truncatedBody);
+        if (result != null)
+            return result;
+
+        // Ollama answered but the output wasn't usable JSON. Retrying would likely fail the
+        // same way and block every later email, so this one is skipped (and logged).
+        log.warn("Could not parse Ollama output for email '{}', skipping it", subject);
         return new ParsedEmail(extractCompanyFromEmail(from), "Unknown", null, 0.0, "", false);
     }
+
+    /** @throws OllamaUnavailableException when Ollama can't answer; the scan must not continue. */
 
     // ── AI Parsing ───────────────────────────────────────────────────────────
 
@@ -52,11 +58,10 @@ public class EmailParser {
                 """
                 .formatted(subject, from, body.length() > 300 ? body.substring(0, 300) : body);
 
-        try {
-            String response = ollamaService.generate(prompt);
-            if (response == null)
-                return null;
+        // Let OllamaUnavailableException propagate: it means "try again later", not "skip".
+        String response = ollamaService.generateOrThrow(prompt);
 
+        try {
             JsonNode json = objectMapper.readTree(response);
 
             String company = blankToDefault(json.path("company").asText(""), extractCompanyFromEmail(from));
@@ -79,7 +84,7 @@ public class EmailParser {
             return new ParsedEmail(company, role, status, confidence, summary, true);
 
         } catch (Exception e) {
-            log.error("AI parsing failed: {}", e.getMessage());
+            log.error("AI output was not valid JSON: {}", e.getMessage());
             return null;
         }
     }

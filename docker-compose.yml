@@ -63,6 +63,9 @@ services:
       GMAIL_REDIRECT_URI: ${GMAIL_REDIRECT_URI:-http://localhost:8080/auth/gmail/callback}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
       DEMO_MODE: ${DEMO_MODE:-false}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3:latest}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
+      GMAIL_INITIAL_LOOKBACK_DAYS: ${GMAIL_INITIAL_LOOKBACK_DAYS:-30}
     extra_hosts:
       - "host.docker.internal:host-gateway" # lets the backend reach Ollama on the host (needed on Linux)
     volumes:

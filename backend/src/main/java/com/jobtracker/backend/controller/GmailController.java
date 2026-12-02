@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/gmail")
@@ -19,20 +18,16 @@ public class GmailController {
     private final GmailScheduler gmailScheduler;
 
     @GetMapping("/status")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getStatus() {
-        GmailService.ConnectionState state = gmailService.getConnectionState();
-        boolean connected = state == GmailService.ConnectionState.CONNECTED;
-        String email = connected ? gmailService.getConnectedEmail() : null;
-        return ResponseEntity.ok(ApiResponse.success(Map.of(
-                "connected", connected,
-                "state", state.name(),
-                "email", email != null ? email : "")));
+    public ResponseEntity<ApiResponse<GmailStatusResponse>> getStatus() {
+        return ResponseEntity.ok(ApiResponse.success(GmailStatusResponse.from(gmailService, gmailScheduler)));
     }
 
+    /** Starts a scan in the background and returns immediately; poll /status for the result. */
     @PostMapping("/sync")
     public ResponseEntity<ApiResponse<Void>> sync() {
-        gmailScheduler.scanGmail();
-        return ResponseEntity.ok(ApiResponse.success("Sync triggered", null));
+        boolean started = gmailScheduler.triggerScanAsync();
+        return ResponseEntity.accepted().body(ApiResponse.success(
+                started ? "Scan started" : "A scan is already running", null));
     }
 
     @PostMapping("/disconnect")
