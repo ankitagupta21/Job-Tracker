@@ -32,6 +32,7 @@ public class JobApplication {
     @Column(nullable = false)
     private String role;
 
+    @Column(length = 2048)
     private String jobUrl;
 
     @Enumerated(EnumType.STRING)
@@ -44,6 +45,7 @@ public class JobApplication {
 
     private LocalDate appliedDate;
 
+    @Column(columnDefinition = "TEXT")
     private String notes;
 
     @Column(nullable = false, updatable = false)

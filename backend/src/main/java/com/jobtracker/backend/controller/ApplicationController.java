@@ -66,7 +66,7 @@ public class ApplicationController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<JobApplication>> update(
             @PathVariable UUID id,
-            @RequestBody UpdateApplicationRequest request) {
+            @Valid @RequestBody UpdateApplicationRequest request) {
         JobApplication updated = applicationService.update(id, request);
         return ResponseEntity.ok(ApiResponse.success("Application updated successfully", updated));
     }
