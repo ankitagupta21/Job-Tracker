@@ -1,12 +1,13 @@
 package com.jobtracker.backend.ai;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jobtracker.backend.privacy.EgressCheckedHttp;
+import com.jobtracker.backend.privacy.EgressPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.Duration;
 import java.util.Map;
 
 @Service
@@ -24,11 +25,12 @@ public class OllamaService {
     @Value("${ollama.enabled}")
     private boolean enabled;
 
-    public OllamaService(@Value("${ollama.timeout-seconds:90}") int timeoutSeconds) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(5000);
-        factory.setReadTimeout(timeoutSeconds * 1000);
-        this.restTemplate = new RestTemplate(factory);
+    public OllamaService(EgressPolicy egressPolicy,
+                         @Value("${ollama.timeout-seconds:90}") int timeoutSeconds) {
+        // Email contents go to Ollama, so every request is checked against the privacy
+        // allowlist (only the configured, local Ollama server is allowed).
+        this.restTemplate = EgressCheckedHttp.restTemplate(
+                egressPolicy, Duration.ofSeconds(5), Duration.ofSeconds(timeoutSeconds));
     }
 
     public String getModel() {
