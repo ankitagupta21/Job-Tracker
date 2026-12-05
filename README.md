@@ -1,5 +1,7 @@
 # JobTracker
 
+[![CI](https://github.com/ankitagupta21/Job-Tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/ankitagupta21/Job-Tracker/actions/workflows/ci.yml)
+
 **A self-hosted job application tracker that reads your Gmail and updates your pipeline for you, using a local LLM so your emails never leave your machine.**
 
 ![Dashboard](docs/screenshots/dashboard.png)
