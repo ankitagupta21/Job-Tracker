@@ -4,7 +4,10 @@ import com.google.api.client.auth.oauth2.Credential;
 import com.google.api.client.auth.oauth2.TokenResponse;
 import com.google.api.client.googleapis.auth.oauth2.GoogleAuthorizationCodeFlow;
 import com.google.api.client.googleapis.auth.oauth2.GoogleClientSecrets;
-import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
+import com.google.api.client.http.GenericUrl;
+import com.google.api.client.http.HttpRequest;
+import com.google.api.client.http.HttpResponse;
+import com.google.api.client.http.UrlEncodedContent;
 import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.client.util.store.FileDataStoreFactory;
@@ -14,6 +17,9 @@ import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
 import com.google.api.services.gmail.model.MessagePart;
 import com.google.api.services.gmail.model.MessagePartHeader;
+import com.jobtracker.backend.privacy.EgressCheckedHttp;
+import com.jobtracker.backend.privacy.EgressPolicy;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -23,18 +29,14 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -43,7 +45,10 @@ import java.util.concurrent.Executors;
 
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class GmailService {
+
+    private final EgressPolicy egressPolicy;
 
     private static final GsonFactory JSON_FACTORY = GsonFactory.getDefaultInstance();
     private static final List<String> SCOPES = List.of(GmailScopes.GMAIL_READONLY);
@@ -72,9 +77,10 @@ public class GmailService {
                 .build();
     }
 
-    private NetHttpTransport getHttpTransport() throws GeneralSecurityException, IOException {
+    /** Every Gmail and OAuth request goes through this transport, which enforces the privacy allowlist. */
+    NetHttpTransport getHttpTransport() throws GeneralSecurityException, IOException {
         if (httpTransport == null) {
-            httpTransport = GoogleNetHttpTransport.newTrustedTransport();
+            httpTransport = EgressCheckedHttp.googleTransport(egressPolicy);
         }
         return httpTransport;
     }
@@ -183,17 +189,19 @@ public class GmailService {
                 return;
             }
 
-            HttpClient client = HttpClient.newBuilder()
-                    .connectTimeout(Duration.ofSeconds(5))
-                    .build();
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(REVOKE_URL + "?token=" + token))
-                    .timeout(Duration.ofSeconds(5))
-                    .POST(HttpRequest.BodyPublishers.noBody())
-                    .build();
-
-            HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
-            log.info("Gmail token revocation response: {}", response.statusCode());
+            // Same checked transport as every other Google call. The token goes in the form
+            // body, not the URL, so it can't end up in proxy or server URL logs.
+            HttpRequest request = getHttpTransport().createRequestFactory().buildPostRequest(
+                    new GenericUrl(REVOKE_URL), new UrlEncodedContent(Map.of("token", token)));
+            request.setConnectTimeout(5000);
+            request.setReadTimeout(5000);
+            request.setThrowExceptionOnExecuteError(false);
+            HttpResponse response = request.execute();
+            try {
+                log.info("Gmail token revocation response: {}", response.getStatusCode());
+            } finally {
+                response.disconnect();
+            }
         } catch (Exception e) {
             log.warn("Could not revoke Gmail token with Google (continuing to delete local token): {}",
                     e.getMessage());

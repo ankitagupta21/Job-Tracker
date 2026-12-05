@@ -33,7 +33,7 @@ To stop everything: `docker compose down` (add `-v` to also delete the database)
 - **Duplicate detection** on company + role + applied date
 - **Event-driven**: every status change publishes an event to a Kafka topic (`application.created`, `.interview`, `.oa`, `.offered`, `.rejected`)
 - **Installable PWA** frontend
-- **Privacy-first**: runs entirely on your machine; Gmail OAuth tokens are stored locally in `~/.job-tracker`
+- **Privacy-first, enforced in code**: runs entirely on your machine; Gmail OAuth tokens are stored locally in `~/.job-tracker`. Every outgoing connection is checked against an allowlist (Google's Gmail and OAuth APIs over HTTPS, and your local Ollama), and the backend refuses to start if Ollama points to a remote server. An architecture test in CI fails the build if network code appears outside the approved classes. See [Privacy](#privacy)
 - **Connection health checks**: Settings shows when Gmail isn't configured or when a token has expired or been revoked
 
 ![Application detail with status history](docs/screenshots/application-detail.png)
@@ -94,6 +94,25 @@ OLLAMA_MODEL=phi3:mini docker compose up --build
 
 Keep Ollama running while the app is up. If it stops or times out, the scan pauses and resumes from the same email next time; nothing is guessed or dropped. On Linux, start Ollama with `OLLAMA_HOST=0.0.0.0` so the container can reach it.
 
+## Privacy
+
+Where your data goes:
+
+| Data | Goes to |
+|---|---|
+| Gmail OAuth token | `~/.job-tracker` on your machine, and Google (`oauth2.googleapis.com`) to refresh it |
+| Email search queries | Google's Gmail API (`gmail.googleapis.com`) |
+| Email subject, sender and body | Your local Ollama only, for classification |
+| Applications and history | The Postgres container on your machine |
+
+How it is enforced:
+
+- **Runtime allowlist** (`backend/.../privacy/EgressPolicy.java`): every HTTP client in the backend checks the destination before connecting. Only the two Google hosts above (HTTPS) and the configured Ollama are allowed; anything else is blocked and logged (host only, never content).
+- **Ollama must be local**: `OLLAMA_BASE_URL` must point to this machine or your local network. Otherwise the backend refuses to start, unless you set `ALLOW_REMOTE_OLLAMA=true`.
+- **Checked in CI**: `NetworkAccessArchTest` fails the build if any class other than the approved ones uses an HTTP client or socket, and `EgressEnforcementTest` proves blocked requests never reach a server.
+
+Limits: this covers the app's own network code. It does not stop a third-party library that opens connections by itself; that would need network-level isolation (a possible future improvement).
+
 ## API
 
 | Method | Endpoint | Description |
@@ -110,7 +129,7 @@ Keep Ollama running while the app is up. If it stops or times out, the scan paus
 
 ## Configuration
 
-Everything has a working default. To override, copy `.env.example` to `.env`. Useful settings: `DEMO_MODE=true` (seed sample data on startup), `OLLAMA_MODEL` (e.g. `phi3:mini`), `OLLAMA_TIMEOUT_SECONDS`, and `GMAIL_INITIAL_LOOKBACK_DAYS` (how far back the first scan looks, default 30).
+Everything has a working default. To override, copy `.env.example` to `.env`. Useful settings: `DEMO_MODE=true` (seed sample data on startup), `OLLAMA_MODEL` (e.g. `phi3:mini`), `OLLAMA_TIMEOUT_SECONDS`, `OLLAMA_BASE_URL` (must be local; see [Privacy](#privacy)), and `GMAIL_INITIAL_LOOKBACK_DAYS` (how far back the first scan looks, default 30).
 
 ## Project structure
 

@@ -65,6 +65,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-false}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3:latest}
       OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-90}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      ALLOW_REMOTE_OLLAMA: ${ALLOW_REMOTE_OLLAMA:-false}
       GMAIL_INITIAL_LOOKBACK_DAYS: ${GMAIL_INITIAL_LOOKBACK_DAYS:-30}
     extra_hosts:
       - "host.docker.internal:host-gateway" # lets the backend reach Ollama on the host (needed on Linux)
