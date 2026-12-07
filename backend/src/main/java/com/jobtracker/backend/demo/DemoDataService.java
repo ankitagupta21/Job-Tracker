@@ -21,7 +21,7 @@ import static com.jobtracker.backend.enums.ApplicationStatus.*;
 
 /**
  * Loads a realistic set of sample applications so the app can be explored without
- * connecting Gmail. Writes straight to the database (no Kafka events) and only runs
+ * connecting Gmail. Writes straight to the database and only runs
  * against an empty database, so it can never overwrite real data.
  */
 @Service

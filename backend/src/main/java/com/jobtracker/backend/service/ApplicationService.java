@@ -1,6 +1,5 @@
 package com.jobtracker.backend.service;
 
-import com.jobtracker.backend.constants.KafkaTopics;
 import com.jobtracker.backend.entity.JobApplication;
 import com.jobtracker.backend.entity.StatusHistory;
 import com.jobtracker.backend.enums.ApplicationSource;
@@ -10,7 +9,6 @@ import com.jobtracker.backend.model.UpdateApplicationRequest;
 import com.jobtracker.backend.repository.ApplicationRepository;
 import com.jobtracker.backend.repository.StatusHistoryRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +23,6 @@ public class ApplicationService {
 
     private final ApplicationRepository applicationRepository;
     private final StatusHistoryRepository statusHistoryRepository;
-    private final KafkaTemplate<String, Object> kafkaTemplate;
 
     // ── Create ──────────────────────────────────────────────────────────────
 
@@ -55,12 +52,7 @@ public class ApplicationService {
         app.setSource(ApplicationSource.MANUAL);
         app.setStatus(ApplicationStatus.APPLIED);
 
-        JobApplication saved = applicationRepository.save(app);
-
-        // Publish Kafka event
-        kafkaTemplate.send(KafkaTopics.APPLICATION_CREATED, saved.getId().toString(), saved);
-
-        return saved;
+        return applicationRepository.save(app);
     }
 
     // ── Read ────────────────────────────────────────────────────────────────
@@ -106,21 +98,8 @@ public class ApplicationService {
         if (request.getNotes() != null)
             app.setNotes(request.getNotes());
 
-        // Status change — log history and fire Kafka event
-        if (request.getStatus() != null && !request.getStatus().equals(app.getStatus())) {
-            ApplicationStatus oldStatus = app.getStatus();
-            ApplicationStatus newStatus = request.getStatus();
-
-            StatusHistory history = new StatusHistory();
-            history.setApplication(app);
-            history.setOldStatus(oldStatus);
-            history.setNewStatus(newStatus);
-            history.setChangedBy(StatusHistory.ChangeSource.MANUAL);
-            history.setChangedAt(LocalDateTime.now());
-            statusHistoryRepository.save(history);
-
-            app.setStatus(newStatus);
-            publishStatusEvent(newStatus, app);
+        if (request.getStatus() != null) {
+            changeStatus(app, request.getStatus(), StatusHistory.ChangeSource.MANUAL);
         }
 
         app.setLastUpdated(LocalDateTime.now());
@@ -145,18 +124,34 @@ public class ApplicationService {
         return applicationRepository.save(app);
     }
 
-    // ── Kafka helper ────────────────────────────────────────────────────────
+    // ── Status changes ──────────────────────────────────────────────────────
 
-    private void publishStatusEvent(ApplicationStatus status, JobApplication app) {
-        String topic = switch (status) {
-            case INTERVIEW -> KafkaTopics.APPLICATION_INTERVIEW;
-            case REJECTED -> KafkaTopics.APPLICATION_REJECTED;
-            case OFFERED -> KafkaTopics.APPLICATION_OFFERED;
-            case ONLINE_TEST -> KafkaTopics.APPLICATION_OA;
-            default -> null;
-        };
-        if (topic != null) {
-            kafkaTemplate.send(topic, app.getId().toString(), app);
+    /**
+     * The one place an application's status changes, for both manual edits and the Gmail
+     * scanner. The new status and its history row are saved together, inside the caller's
+     * transaction (or a new one), so they succeed or fail as one.
+     *
+     * @return false if the application already had that status (nothing is written).
+     */
+    @Transactional
+    public boolean changeStatus(JobApplication app, ApplicationStatus newStatus,
+                                StatusHistory.ChangeSource source) {
+        ApplicationStatus oldStatus = app.getStatus();
+        if (newStatus.equals(oldStatus)) {
+            return false;
         }
+
+        StatusHistory history = new StatusHistory();
+        history.setApplication(app);
+        history.setOldStatus(oldStatus);
+        history.setNewStatus(newStatus);
+        history.setChangedBy(source);
+        history.setChangedAt(LocalDateTime.now());
+        statusHistoryRepository.save(history);
+
+        app.setStatus(newStatus);
+        app.setLastUpdated(LocalDateTime.now());
+        applicationRepository.save(app);
+        return true;
     }
 }

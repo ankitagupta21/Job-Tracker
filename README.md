@@ -31,7 +31,7 @@ To stop everything: `docker compose down` (add `-v` to also delete the database)
 - **Manual management**: add, edit, soft-delete and restore applications (Trash page)
 - **Status pipeline**: Applied, Online Test, Interview, Offered, Rejected, with a full **status history** per application, marked `AUTO` (from email) or `MANUAL`
 - **Duplicate detection** on company + role + applied date
-- **Event-driven**: every status change publishes an event to a Kafka topic (`application.created`, `.interview`, `.oa`, `.offered`, `.rejected`)
+- **One consistent status history**: manual edits and Gmail-detected changes go through the same transactional path, so a status change and its history row are saved together or not at all
 - **Installable PWA** frontend
 - **Privacy-first, enforced in code**: runs entirely on your machine; Gmail OAuth tokens are stored locally in `~/.job-tracker`. Every outgoing connection is checked against an allowlist (Google's Gmail and OAuth APIs over HTTPS, and your local Ollama), and the backend refuses to start if Ollama points to a remote server. An architecture test in CI fails the build if network code appears outside the approved classes. See [Privacy](#privacy)
 - **Connection health checks**: Settings shows when Gmail isn't configured or when a token has expired or been revoked
@@ -45,13 +45,11 @@ flowchart LR
     U[Browser] --> F[React PWA<br/>:3000]
     F -->|REST| B[Spring Boot API<br/>:8080]
     B --> P[(PostgreSQL)]
-    B -->|status events| K[[Kafka]]
-    K --- Z[Zookeeper]
     B -->|OAuth2, read-only| G[Gmail API]
     B -->|classify emails| O[Ollama<br/>runs on your host]
 ```
 
-Five containers run via Docker Compose: `frontend`, `backend`, `db`, `kafka`, `zookeeper`. Ollama runs on your host machine and the backend reaches it at `host.docker.internal:11434`.
+Three containers run via Docker Compose: `frontend`, `backend` and `db` (about 0.6 GB of memory in total, leaving the rest for the LLM). Ollama runs on your host machine and the backend reaches it at `host.docker.internal:11434`.
 
 ### Tech stack
 
@@ -59,7 +57,6 @@ Five containers run via Docker Compose: `frontend`, `backend`, `db`, `kafka`, `z
 |---|---|
 | Backend | Java 17, Spring Boot 3.5, Spring Data JPA, Spring Scheduling |
 | Database | PostgreSQL 15 |
-| Messaging | Apache Kafka (Confluent 7.4) + Zookeeper |
 | AI | Ollama (`llama3`) for email classification |
 | Email | Gmail API v1, OAuth2 (web flow) |
 | Frontend | React 19, React Router, Tailwind CSS, Axios, service worker (PWA) |
@@ -138,7 +135,7 @@ Everything has a working default. To override, copy `.env.example` to `.env`. Us
 ## Project structure
 
 ```
-backend/    Spring Boot API (controller, service, gmail, ai, scheduler, kafka config, demo)
+backend/    Spring Boot API (controller, service, gmail, ai, scheduler, privacy, demo)
 frontend/   React app (pages: Dashboard, Add, Detail, Settings, Trash)
 docs/       Landing page + screenshots
 docker-compose.yml, start.sh
@@ -150,5 +147,4 @@ docker-compose.yml, start.sh
 - Match emails to the right role when you've applied to several roles at one company
 - Track later replies in an existing email thread
 - Enforce valid status transitions
-- Kafka consumer for notifications and a daily digest
-- Tests and CI
+- Follow-up reminders and a daily digest (no message broker needed: this is a single-user local app, so in-process code is enough; Kafka was removed because nothing consumed its events)

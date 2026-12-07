@@ -1,7 +1,6 @@
 package com.jobtracker.backend;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.jobtracker.backend.constants.KafkaTopics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -15,10 +14,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 
 /** The REST API end to end: real HTTP requests, real Postgres. */
 class ApplicationApiIT extends IntegrationTest {
@@ -38,7 +33,6 @@ class ApplicationApiIT extends IntegrationTest {
         assertThat(app.path("status").asText()).isEqualTo("APPLIED");
         assertThat(app.path("source").asText()).isEqualTo("MANUAL");
 
-        verify(kafkaTemplate).send(eq(KafkaTopics.APPLICATION_CREATED), eq(id), any());
     }
 
     @Test
@@ -57,7 +51,6 @@ class ApplicationApiIT extends IntegrationTest {
         assertThat(history.get(1).path("newStatus").asText()).isEqualTo("INTERVIEW");
         assertThat(history.get(1).path("changedBy").asText()).isEqualTo("MANUAL");
 
-        verify(kafkaTemplate).send(eq(KafkaTopics.APPLICATION_INTERVIEW), eq(id), any());
     }
 
     @Test
@@ -128,7 +121,6 @@ class ApplicationApiIT extends IntegrationTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody().path("message").asText()).startsWith("companyName:");
-        verify(kafkaTemplate, org.mockito.Mockito.never()).send(anyString(), anyString(), any());
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

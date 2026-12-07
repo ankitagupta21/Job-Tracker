@@ -2,18 +2,13 @@ package com.jobtracker.backend.scheduler;
 
 import com.google.api.services.gmail.model.Message;
 import com.jobtracker.backend.ai.OllamaUnavailableException;
-import com.jobtracker.backend.entity.GmailThread;
-import com.jobtracker.backend.entity.JobApplication;
 import com.jobtracker.backend.entity.ScanState;
-import com.jobtracker.backend.entity.StatusHistory;
-import com.jobtracker.backend.enums.ApplicationSource;
 import com.jobtracker.backend.enums.ApplicationStatus;
 import com.jobtracker.backend.gmail.GmailFetchException;
 import com.jobtracker.backend.gmail.GmailService;
-import com.jobtracker.backend.repository.ApplicationRepository;
 import com.jobtracker.backend.repository.GmailThreadRepository;
 import com.jobtracker.backend.repository.ScanStateRepository;
-import com.jobtracker.backend.repository.StatusHistoryRepository;
+import com.jobtracker.backend.service.EmailIngestService;
 import com.jobtracker.backend.utils.EmailParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +19,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -53,9 +47,8 @@ public class GmailScheduler {
 
     private final GmailService gmailService;
     private final EmailParser emailParser;
-    private final ApplicationRepository applicationRepository;
-    private final StatusHistoryRepository statusHistoryRepository;
     private final GmailThreadRepository gmailThreadRepository;
+    private final EmailIngestService emailIngestService;
     private final ScanStateRepository scanStateRepository;
 
     @Value("${gmail.scan.enabled}")
@@ -247,47 +240,10 @@ public class GmailScheduler {
             return false;
         }
 
-        JobApplication app = findOrCreateApplication(parsed.company(), parsed.role(), detectedStatus);
-
-        if (!app.getStatus().equals(detectedStatus)) {
-            ApplicationStatus oldStatus = app.getStatus();
-            app.setStatus(detectedStatus);
-            app.setLastUpdated(LocalDateTime.now());
-            applicationRepository.save(app);
-
-            StatusHistory history = new StatusHistory();
-            history.setApplication(app);
-            history.setOldStatus(oldStatus);
-            history.setNewStatus(detectedStatus);
-            history.setChangedBy(StatusHistory.ChangeSource.AUTO);
-            history.setChangedAt(LocalDateTime.now());
-            statusHistoryRepository.save(history);
-        }
-
-        GmailThread thread = new GmailThread();
-        thread.setApplication(app);
-        thread.setThreadId(threadId);
-        thread.setSubject(subject);
-        thread.setReceivedAt(receivedAt);
-        gmailThreadRepository.save(thread);
+        // One transaction: application, status change with history, and the handled thread.
+        emailIngestService.record(threadId, subject, receivedAt,
+                parsed.company(), parsed.role(), detectedStatus);
         return true;
-    }
-
-    private JobApplication findOrCreateApplication(String companyName,
-                                                   String role,
-                                                   ApplicationStatus status) {
-        return applicationRepository
-                .findByCompanyNameIgnoreCaseAndDeletedFalse(companyName)
-                .stream().findFirst()
-                .orElseGet(() -> {
-                    JobApplication app = new JobApplication();
-                    app.setCompanyName(companyName);
-                    app.setRole(role != null ? role : "Unknown");
-                    app.setSource(ApplicationSource.GMAIL);
-                    app.setStatus(status);
-                    app.setAppliedDate(LocalDate.now());
-                    return applicationRepository.save(app);
-                });
     }
 
     private void report(ScanOutcome outcome, String message) {
