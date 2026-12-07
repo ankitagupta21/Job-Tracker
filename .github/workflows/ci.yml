@@ -74,6 +74,26 @@ jobs:
         env:
           CI: "true"
 
+      # Opens the built app in a real browser against a faked backend and fails if it
+      # contacts anything except localhost (see frontend/e2e).
+      - name: Install test browser
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end privacy tests
+        run: npm run test:e2e
+        env:
+          CI: "true"
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-e2e-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
+
   docker:
     name: docker
     runs-on: ubuntu-latest
