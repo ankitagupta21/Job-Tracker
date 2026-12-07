@@ -114,6 +114,37 @@ class GmailScanIT extends IntegrationTest {
     }
 
     @Test
+    void anEmailWithTheSameStatusAddsItsThreadButNoHistory() {
+        inbox.add(jobEmail("m1", 3, "Your application to Acme", "Acme", "Backend Engineer", "APPLIED"));
+        scheduler.scanGmail();
+
+        inbox.add(jobEmail("m2", 1, "Thanks for applying to Acme", "Acme", "Backend Engineer", "APPLIED"));
+        scheduler.scanGmail();
+
+        assertThat(count("SELECT count(*) FROM applications")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM gmail_threads")).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM status_history")).isZero(); // nothing changed
+    }
+
+    @Test
+    void ifSavingAnEmailFailsPartWayNothingFromThatEmailIsSaved() {
+        inbox.add(jobEmail("m1", 3, "Your application to Acme", "Acme", "Backend Engineer", "APPLIED"));
+        scheduler.scanGmail();
+
+        // This email would move Acme to REJECTED, but its thread id is too long for the
+        // database, so the last step (recording the thread) fails after the status change.
+        inbox.add(new Email("m2", "t".repeat(300), daysAgo(1), "An update on your Acme application",
+                "jobs@acme.com", aiJson("Acme", "Backend Engineer", "REJECTED", 0.95)));
+        scheduler.scanGmail();
+
+        assertThat(scheduler.getLastReport().outcome()).isEqualTo(ScanOutcome.FAILED);
+        assertThat(statusOf("Acme")).isEqualTo("APPLIED");                    // status change undone
+        assertThat(count("SELECT count(*) FROM status_history")).isZero();    // history undone
+        assertThat(count("SELECT count(*) FROM gmail_threads")).isEqualTo(1); // only the first email
+        assertThat(marker()).isEqualTo(daysAgo(3));                           // will retry this email
+    }
+
+    @Test
     void ollamaOutagePausesTheScanAndTheNextScanResumesWithoutLosingEmails() {
         inbox.add(jobEmail("m1", 3, "Your application to Acme", "Acme", "Backend Engineer", "APPLIED"));
         inbox.add(new Email("m2", "t-m2", daysAgo(2), "Interview invitation from Globex",

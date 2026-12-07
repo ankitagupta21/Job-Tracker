@@ -6,10 +6,9 @@ import com.jobtracker.backend.entity.ScanState;
 import com.jobtracker.backend.gmail.GmailFetchException;
 import com.jobtracker.backend.gmail.GmailService;
 import com.jobtracker.backend.gmail.GmailService.ConnectionState;
-import com.jobtracker.backend.repository.ApplicationRepository;
 import com.jobtracker.backend.repository.GmailThreadRepository;
 import com.jobtracker.backend.repository.ScanStateRepository;
-import com.jobtracker.backend.repository.StatusHistoryRepository;
+import com.jobtracker.backend.service.EmailIngestService;
 import com.jobtracker.backend.scheduler.GmailScheduler.ScanOutcome;
 import com.jobtracker.backend.utils.EmailParser;
 import com.jobtracker.backend.utils.EmailParser.ParsedEmail;
@@ -51,9 +50,8 @@ class GmailSchedulerTest {
     @Mock GmailService gmailService;
     @Mock ScanStateRepository scanStateRepository;
     @Mock EmailParser emailParser;
-    @Mock ApplicationRepository applicationRepository;
-    @Mock StatusHistoryRepository statusHistoryRepository;
     @Mock GmailThreadRepository gmailThreadRepository;
+    @Mock EmailIngestService emailIngestService;
 
     @InjectMocks GmailScheduler scheduler;
 
