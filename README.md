@@ -110,8 +110,12 @@ How it is enforced:
 - **Runtime allowlist** (`backend/.../privacy/EgressPolicy.java`): every HTTP client in the backend checks the destination before connecting. Only the two Google hosts above (HTTPS) and the configured Ollama are allowed; anything else is blocked and logged (host only, never content).
 - **Ollama must be local**: `OLLAMA_BASE_URL` must point to this machine or your local network. Otherwise the backend refuses to start, unless you set `ALLOW_REMOTE_OLLAMA=true`.
 - **Checked in CI**: `NetworkAccessArchTest` fails the build if any class other than the approved ones uses an HTTP client or socket, and `EgressEnforcementTest` proves blocked requests never reach a server.
+- **Frontend Content-Security-Policy** (`frontend/public/index.html`): the browser only allows files from the app itself and calls to the backend at `http://localhost:8080`. No external fonts, scripts, images or analytics can load, and injected scripts (for example from malicious email content) cannot run. The service worker only ever touches the app's own files.
+- **Browser test in CI** (`frontend/e2e`): Playwright opens every page of the built app in a real browser against a faked backend, records every network request, and fails on any host other than localhost or any policy violation. A second test proves the policy really blocks external requests. Run it with `npm run build && npm run test:e2e` in `frontend/` (first time: `npx playwright install chromium`).
 
-Limits: this covers the app's own network code. It does not stop a third-party library that opens connections by itself; that would need network-level isolation (a possible future improvement).
+If the backend runs on a different address, update `connect-src` and `form-action` in `frontend/public/index.html` and the API addresses in `frontend/src/api`.
+
+Limits: the backend checks cover the app's own network code. They do not stop a third-party library that opens connections by itself; that would need network-level isolation (a possible future improvement).
 
 ## API
 

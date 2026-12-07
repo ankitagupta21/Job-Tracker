@@ -2,6 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!--
+      Privacy: the browser refuses to load or contact anything except this site and the
+      JobTracker backend (http://localhost:8080). No external fonts, scripts, images or
+      analytics, and injected scripts (for example from malicious email content) cannot run.
+      e2e/no-external-requests.spec.js checks this in a real browser on every pull request.
+      If the backend runs on another address, change it in connect-src and form-action.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' http://localhost:8080; manifest-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self' http://localhost:8080"
+    />
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#4f46e5" />
